@@ -14,8 +14,41 @@
 </head>
 <body>
 
+{% macro ai_settings(prefix, button) %}
+<form class="ai-settings" method="post">
+  <div class="field-grid-2">
+    <div class="field">
+      <label for="{{ prefix }}-provider">Proveedor de IA</label>
+      <select id="{{ prefix }}-provider" name="provider">
+        <option value="gemini">Google Gemini</option>
+        <option value="openai">OpenAI</option>
+        <option value="anthropic">Anthropic Claude</option>
+        <option value="groq">Groq</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="custom">Otro compatible con OpenAI</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="{{ prefix }}-model">Modelo</label>
+      <input id="{{ prefix }}-model" name="model" maxlength="128" value="gemini-2.5-flash" required>
+    </div>
+  </div>
+  <div class="field ai-base" hidden>
+    <label for="{{ prefix }}-base">URL base HTTPS del proveedor</label>
+    <input id="{{ prefix }}-base" name="base" type="url" placeholder="https://api.ejemplo.com/v1">
+    <p class="api-note">Debe admitir Chat Completions y solicitudes desde el navegador.</p>
+  </div>
+  <div class="field">
+    <label for="{{ prefix }}-key">Clave API</label>
+    <input id="{{ prefix }}-key" name="key" type="password" maxlength="512" autocomplete="off" required>
+    <p class="api-note">Se conserva en esta pestaña y se usa para generar contenido con el proveedor elegido.</p>
+  </div>
+  <button type="submit" class="btn btn-primary">{{ button }}</button>
+</form>
+{% endmacro %}
+
 <!-- ── Toast global ───────────────────────────────────── -->
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <!-- ══════════════════════════════════════════════════════
      PANTALLA DE CONFIGURACIÓN INICIAL
@@ -28,31 +61,7 @@
   </p>
 
   <div class="setup-card">
-    <div class="setup-steps">
-      <div class="step">
-        <div class="step-n">1</div>
-        <span>Ve a <a href="https://aistudio.google.com/apikey" target="_blank" class="api-link">aistudio.google.com/apikey</a> y crea una API Key gratuita de Gemini</span>
-      </div>
-      <div class="step">
-        <div class="step-n">2</div>
-        <span>El plan gratuito incluye Gemini 2.5 Flash con 1 millón de tokens de contexto</span>
-      </div>
-      <div class="step">
-        <div class="step-n">3</div>
-        <span>Pega tu API Key aquí — se guarda solo en tu navegador</span>
-      </div>
-    </div>
-
-    <div class="field">
-      <label>API Key de Gemini</label>
-      <input type="password" id="apikey-input" placeholder="AIza...">
-      <p class="api-note">La clave se guarda solo en localStorage. Nunca se envía a servidores externos.</p>
-    </div>
-
-    <div class="btn-row" style="margin-top:8px">
-      <button class="btn btn-primary" style="width:100%"
-        onclick="BioAula.saveApiKey()">Entrar con API Key →</button>
-    </div>
+    {{ ai_settings('setup-ai', 'Entrar con mi clave') }}
     <div style="margin-top:8px">
       <button class="btn" style="width:100%;font-size:13px"
         onclick="BioAula.continueWithoutKey()">Continuar como invitado / estudiante →</button>
@@ -119,7 +128,7 @@
         </nav>
         <div class="sidebar-foot">
           <span class="gem-dot"></span>
-          Gemini 2.5 Flash
+          <span data-ai-provider>IA generativa</span>
         </div>
       </aside>
 
@@ -173,6 +182,16 @@
           </div>
         </div>
 
+        <fieldset class="formats">
+          <legend>Formatos de pregunta</legend>
+          <div class="format-grid">
+            <label><input name="question-type" type="checkbox" value="multiple" checked><span>Selección múltiple</span></label>
+            <label><input name="question-type" type="checkbox" value="verdadero_falso" checked><span>Verdadero o falso</span></label>
+            <label><input name="question-type" type="checkbox" value="unir" checked><span>Unir conceptos</span></label>
+            <label><input name="question-type" type="checkbox" value="completar" checked><span>Completar</span></label>
+          </div>
+        </fieldset>
+
         <div class="divider"></div>
 
         <!-- Tabs de material -->
@@ -194,7 +213,7 @@
         <!-- Panel: Archivos -->
         <div class="inner-panel" id="mat-archivos">
           <div class="alert alert-info">
-            Soporta PDF, Word (.docx), TXT, imágenes (PNG/JPG). El contenido se extrae y envía a Gemini.
+            Admite PDF, DOCX, TXT e imágenes. Para imágenes, elige un modelo con visión.
           </div>
           <div class="upload-zone" id="upload-zone"
             onclick="document.getElementById('file-input').click()"
@@ -218,6 +237,7 @@
             <textarea id="urls"
               placeholder="https://youtube.com/watch?v=...&#10;https://es.wikipedia.org/wiki/Mitosis"
               style="min-height:80px"></textarea>
+            <p class="api-note">Los enlaces se incluyen como referencia en la consulta. Para evaluar el contenido exacto de un video, pega su transcripción en Texto / Apuntes.</p>
           </div>
         </div>
 
@@ -285,14 +305,14 @@
           </div>
           <div class="field">
             <label>Tu nombre completo</label>
-            <input type="text" id="student-name" placeholder="Ej: Laura García Ruiz">
+            <input type="text" id="student-name" maxlength="100" placeholder="Ej: Laura García Ruiz">
           </div>
           <div class="field">
             <label>Número de documento</label>
-            <input type="text" id="student-doc" placeholder="Ej: 1098765432" inputmode="numeric">
+            <input type="text" id="student-doc" maxlength="15" placeholder="Ej: 1098765432" inputmode="numeric">
           </div>
           <div class="btn-row">
-            <button class="btn btn-primary" onclick="BioAula.startQuiz()">Comenzar prueba →</button>
+            <button class="btn btn-primary" id="start-quiz-btn" onclick="BioAula.startQuiz()">Comenzar prueba →</button>
           </div>
         </div>
 
@@ -302,7 +322,7 @@
 
       <!-- Contenedor del quiz activo -->
       <div id="quiz-container" style="display:none">
-        <div class="quiz-progress">
+        <div class="quiz-progress" aria-hidden="true">
           <div class="quiz-progress-bar" id="progress-bar" style="width:0%"></div>
         </div>
         <div id="question-area"></div>
@@ -373,13 +393,10 @@
           </div>
         </div>
 
-        <div class="field">
-          <label>API Key de Gemini</label>
-          <input type="password" id="apikey-edit" placeholder="AIza...">
-        </div>
+        {{ ai_settings('settings-ai', 'Guardar proveedor') }}
 
         <div class="btn-row">
-          <button class="btn btn-primary" onclick="BioAula.updateApiKey()">Guardar →</button>
+          <button class="btn" onclick="BioAula.clearAiSettings()">Quitar clave personal</button>
           <button class="btn" style="color:var(--warn);border-color:rgba(251,191,36,0.3)"
             onclick="BioAula.clearResults()">Borrar resultados</button>
           <button class="btn" style="color:var(--danger);border-color:rgba(248,113,113,0.3)"
@@ -389,7 +406,7 @@
         <div class="divider"></div>
         <div class="powered">
           <div class="gem-dot"></div>
-          Powered by Gemini 2.5 Flash · 1M tokens · Plan gratuito de Google AI Studio
+          <span data-ai-provider>IA generativa</span>
         </div>
       </div>
     </div>

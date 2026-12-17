@@ -55,7 +55,7 @@ def list_users():
 @admin_bp.route('/users', methods=['POST'])
 @admin_required
 def create_user():
-    data = request.get_json()
+    data = request.get_json(silent=True)
     error = validate_user_data(data)
     if error:
         return jsonify({'error': error}), 400
@@ -84,7 +84,7 @@ def update_user(user_id):
     if not user:
         return jsonify({'error': 'Usuario no encontrado'}), 404
 
-    data = request.get_json()
+    data = request.get_json(silent=True)
     error = validate_user_data(data, is_update=True)
     if error:
         return jsonify({'error': error}), 400

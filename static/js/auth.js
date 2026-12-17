@@ -2,25 +2,28 @@ const AUTH_KEY = 'bioaula_token';
 const USER_KEY = 'bioaula_user';
 
 export function getToken() {
-  return localStorage.getItem(AUTH_KEY);
+  return sessionStorage.getItem(AUTH_KEY);
 }
 
 export function getUser() {
   try {
-    return JSON.parse(localStorage.getItem(USER_KEY));
+    return JSON.parse(sessionStorage.getItem(USER_KEY));
   } catch {
     return null;
   }
 }
 
 export function saveAuth(token, user) {
-  localStorage.setItem(AUTH_KEY, token);
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  sessionStorage.setItem(AUTH_KEY, token);
+  sessionStorage.setItem(USER_KEY, JSON.stringify(user));
 }
 
 export function clearAuth() {
-  localStorage.removeItem(AUTH_KEY);
-  localStorage.removeItem(USER_KEY);
+  sessionStorage.removeItem(AUTH_KEY);
+  sessionStorage.removeItem(USER_KEY);
+  sessionStorage.removeItem('bioaula_quiz');
+  sessionStorage.removeItem('bioaula_key');
+  sessionStorage.removeItem('bioaula_ai');
 }
 
 export function isAuthenticated() {
@@ -44,11 +47,11 @@ export async function login(correo, password) {
   return data;
 }
 
-export async function register(nombre, correo, password, rol = 'estudiante') {
+export async function register(nombre, correo, password, rol = 'estudiante', inviteCode) {
   const res = await fetch('/api/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ nombre, correo, password, rol }),
+    body: JSON.stringify({ nombre, correo, password, rol, inviteCode }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Error al registrarse');

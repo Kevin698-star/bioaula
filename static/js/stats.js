@@ -1,9 +1,10 @@
+import { escapeHtml as esc } from './html.js';
 /**
  * BioAula · stats.js
  * Renderizado de estadísticas del grupo y análisis pedagógico con IA.
  */
 
-import { state, callGemini } from './state.js';
+import { state, generateAI } from './state.js';
 import { getToken } from './auth.js';
 
 // ── Render principal de estadísticas ─────────────────────────────────────────
@@ -11,7 +12,7 @@ import { getToken } from './auth.js';
 export async function renderStats() {
   const remoteAttempts = await fetchRemoteAttempts();
 
-  const allResults = mergeResults(state.results, remoteAttempts);
+  const allResults = state.quiz?._id ? remoteAttempts : state.results;
 
   if (!allResults.length) {
     document.getElementById('stats-empty').style.display   = 'block';
@@ -27,7 +28,7 @@ export async function renderStats() {
   const min       = Math.min(...allResults.map(r => r.pct));
   const aprobados = allResults.filter(r => r.pct >= 60).length;
 
-  const globalSubtemas = {};
+  const globalSubtemas = Object.create(null);
   allResults.forEach(r => {
     Object.entries(r.subtemas || {}).forEach(([sub, v]) => {
       if (!globalSubtemas[sub]) globalSubtemas[sub] = { ok: 0, total: 0 };
@@ -84,40 +85,13 @@ async function fetchRemoteAttempts() {
   }
 }
 
-// ── Fusionar resultados locales y remotos ────────────────────────────────────
-
-function mergeResults(local, remote) {
-  const seen = new Set();
-  const all = [];
-
-  for (const r of remote) {
-    const key = r.doc || r.name;
-    if (!seen.has(key)) {
-      seen.add(key);
-      all.push(r);
-    }
-  }
-
-  for (const r of local) {
-    const key = r.doc || r.name;
-    if (!seen.has(key)) {
-      seen.add(key);
-      all.push(r);
-    }
-  }
-
-  return all;
-}
-
-// ── Resumen del grupo ─────────────────────────────────────────────────────────
-
 function renderSummary(n, avg, max, min, aprobados) {
   document.getElementById('stats-summary').innerHTML = `
     <div class="card">
       <div class="card-header">
         <div class="card-icon">📊</div>
         <div>
-          <div class="card-title">Resumen del grupo · ${state.quiz?.topic || 'Sin tema'}</div>
+          <div class="card-title">Resumen del grupo · ${esc(state.quiz?.topic || 'Sin tema')}</div>
           <div class="card-sub">${n} estudiante${n !== 1 ? 's' : ''} evaluado${n !== 1 ? 's' : ''}</div>
         </div>
       </div>
@@ -161,10 +135,10 @@ function renderStudents(sorted) {
         return `
           <div class="student-row-wrap">
             <div class="student-row" data-sid="${sid}">
-              <div class="student-avatar">${initials}</div>
+              <div class="student-avatar">${esc(initials)}</div>
               <div class="student-name" style="flex:1">
-                ${r.name}
-                ${r.doc ? `<span style="font-size:11px;color:var(--text3);margin-left:6px">· ${r.doc}</span>` : ''}
+                ${esc(r.name)}
+                ${r.doc ? `<span style="font-size:11px;color:var(--text3);margin-left:6px">· ${esc(r.doc)}</span>` : ''}
               </div>
               <div class="bar-wrap" style="flex:1.2">
                 <div class="bar-fill" style="width:${r.pct}%;background:${barColor}"></div>
@@ -178,12 +152,12 @@ function renderStudents(sorted) {
                 ${debiles.length ? '⚠ Subtemas a reforzar' : '✓ Sin subtemas débiles'}
               </p>
               ${debiles.length ? `<div style="margin-bottom:8px">${debiles.map(s =>
-                `<span class="subtema-tag subtema-fail">✗ ${s.sub} — ${s.pct}% (${s.ok}/${s.total})</span>`
+                `<span class="subtema-tag subtema-fail">✗ ${esc(s.sub)} — ${s.pct}% (${s.ok}/${s.total})</span>`
               ).join('')}</div>` : ''}
               ${fuertes.length ? `
                 <p style="font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Subtemas dominados</p>
                 <div style="margin-bottom:8px">${fuertes.map(s =>
-                  `<span class="subtema-tag subtema-ok">✓ ${s.sub} — ${s.pct}%</span>`
+                  `<span class="subtema-tag subtema-ok">✓ ${esc(s.sub)} — ${s.pct}%</span>`
                 ).join('')}</div>` : ''}
             </div>
           </div>`;
@@ -227,7 +201,7 @@ function renderTopics(subtemasOrdenados, avg) {
         const cls   = s.pct >= 80 ? 'score-high'   : s.pct >= 60 ? 'score-mid'  : 'score-low';
         return `
           <div class="topic-row">
-            <div class="topic-name">${s.sub}</div>
+            <div class="topic-name">${esc(s.sub)}</div>
             <div class="topic-bar-wrap"><div class="topic-bar" style="width:${s.pct}%;background:${color}"></div></div>
             <div class="topic-pct ${cls}">${s.pct}%</div>
             ${s.pct < 60 ? '<span style="font-size:11px;padding:2px 8px;border-radius:20px;background:rgba(248,113,113,0.1);color:var(--danger);margin-left:6px">Reforzar</span>' : ''}
@@ -264,14 +238,14 @@ async function generateTeacherAnalysis(debiles, avg) {
       }),
     });
     const { prompt, system } = await promptRes.json();
-    const analysis = await callGemini(prompt, system);
+    const analysis = await generateAI(prompt, system);
 
     el.innerHTML = `
       <div style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border)">
         <p style="font-size:12px;font-weight:500;color:var(--text3);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px">
           Recomendaciones pedagógicas (IA)
         </p>
-        <div class="support-block" style="margin:0">${analysis}</div>
+        <div class="support-block" style="margin:0">${esc(analysis)}</div>
       </div>`;
   } catch (_) {
     el.innerHTML = '';

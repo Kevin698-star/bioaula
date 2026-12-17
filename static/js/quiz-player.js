@@ -3,11 +3,13 @@
  * Lógica del flujo de prueba para el estudiante: inicio, preguntas protegidas contra trampas y resultados.
  */
 
-import { state, callGemini, saveResults } from './state.js';
+import { state, generateAI, saveResults } from './state.js';
 import { toast, refreshStatsBadge } from './ui.js';
-import { getToken } from './auth.js';
+import { escapeHtml as esc } from './html.js';
+import { questionLabels, questionType, isCorrect, formatAnswer } from './question-types.js';
 
-const LETTERS = ['A', 'B', 'C', 'D'];
+const LETTERS = 'ABCDEFGH';
+let starting = false;
 let quizTimerInterval = null;
 let quizSecondsElapsed = 0;
 
@@ -21,17 +23,18 @@ export function showStudyMaterial() {
       <div class="card-header">
         <div class="card-icon">📖</div>
         <div>
-          <div class="card-title">Material de estudio · ${state.quiz.topic}</div>
+          <div class="card-title">Material de estudio · ${esc(state.quiz.topic)}</div>
           <div class="card-sub">Repasa antes de comenzar</div>
         </div>
       </div>
-      <div class="support-block">${state.quiz.apoyo || 'Sin material de apoyo todavía.'}</div>
+      <div class="support-block">${esc(state.quiz.apoyo || 'Sin material de apoyo todavía.')}</div>
     </div>`;
 }
 
 // ── Inicio del quiz ───────────────────────────────────────────────────────────
 
-export function startQuiz() {
+export async function startQuiz() {
+  if (starting) return;
   if (!state.quiz) { toast('El profesor aún no ha generado una prueba', true); return; }
 
   const name = document.getElementById('student-name').value.trim();
@@ -41,14 +44,36 @@ export function startQuiz() {
   if (!doc)                    { toast('Escribe tu número de documento', true); return; }
   if (!/^\d{5,15}$/.test(doc)) { toast('El documento debe tener entre 5 y 15 dígitos', true); return; }
 
-  const ya = state.results.find(r => r.doc === doc);
+  const ya = !state.studentMode && state.results.find(r => r.doc === doc);
   if (ya && !confirm(`El documento ${doc} ya completó esta prueba con ${ya.pct}%. ¿Deseas repetirla?`)) return;
 
   state.studentName    = name;
   state.studentDoc     = doc;
   state.currentQ       = 0;
   state.studentAnswers = [];
-  state.myQuestions    = selectQuestions(name);
+  if (state.studentMode) {
+    starting = true;
+    const button = document.getElementById('start-quiz-btn');
+    if (button) button.disabled = true;
+    try {
+      const response = await fetch(`/api/quizzes/${state.quiz._id}/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nombre: name, documento: doc }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.preguntas?.length) throw new Error(data.error || 'No se pudo iniciar');
+      state.myQuestions = data.preguntas;
+    } catch (error) {
+      toast(error.message, true);
+      return;
+    } finally {
+      if (button) button.disabled = false;
+      starting = false;
+    }
+  } else {
+    state.myQuestions = selectQuestions(name);
+  }
 
   // Iniciar temporizador
   startTimer();
@@ -101,10 +126,17 @@ function selectQuestions(name) {
   const numQ     = state.quiz.numQ || 10;
   const selected = [];
 
+  // Priorizar la variedad de formatos, luego cubrir subtemas.
+  for (const kind of new Set(banco.map(questionType))) {
+    if (selected.length >= numQ) break;
+    selected.push(banco.find(question => questionType(question) === kind));
+  }
+
   // Al menos 1 pregunta por subtema
   for (const sub of subtemas) {
     if (selected.length >= numQ) break;
-    const q = banco.find(p => p.subtema === sub && !selected.includes(p));
+    if (selected.some(question => question.subtema === sub)) continue;
+    const q = banco.find(p => p.subtema === sub);
     if (q) selected.push(q);
   }
 
@@ -126,64 +158,66 @@ export function renderQuestion() {
 
   document.getElementById('progress-bar').style.width = `${(curr / total) * 100}%`;
 
-  document.getElementById('question-area').innerHTML = `
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <div class="question-num">Pregunta ${curr + 1} de ${total} · ${q.subtema || state.quiz.topic}</div>
-        <div id="quiz-timer" style="font-size:12px;color:var(--text3);font-family:monospace">⏱ ${formatTime(quizSecondsElapsed)}</div>
-      </div>
-      <div class="question-text">${q.pregunta}</div>
-      <div class="options">
-        ${q.opciones.map((op, i) => `
-          <button class="option-btn" id="opt-${i}" data-index="${i}">
-            <div class="option-letter">${LETTERS[i]}</div>
-            <span>${op}</span>
-          </button>`).join('')}
-      </div>
-      <div id="next-btn-area" style="margin-top:1rem;display:none">
-        <button class="btn btn-primary" id="next-btn">
-          ${curr + 1 < total ? 'Siguiente pregunta →' : 'Enviar evaluación y ver resultados →'}
-        </button>
-      </div>
-    </div>`;
-
-  // Asignar eventos de selección
-  document.querySelectorAll('.option-btn').forEach(btn => {
-    btn.addEventListener('click', () => handleOptionSelect(Number(btn.dataset.index)));
-  });
-
-  document.getElementById('next-btn')?.addEventListener('click', nextQuestion);
-}
-
-// ── Selección de opción ───────────────────────────────────────────────────────
-
-function handleOptionSelect(selectedIndex) {
-  // Deshabilitar botones para evitar cambios múltiples
-  document.querySelectorAll('.option-btn').forEach(b => (b.disabled = true));
-
-  const q = state.myQuestions[state.currentQ];
-
-  // Marcar visualmente la opción seleccionada por el estudiante
-  const selectedBtn = document.getElementById(`opt-${selectedIndex}`);
-  if (selectedBtn) {
-    selectedBtn.classList.add('selected');
-    selectedBtn.style.borderColor = 'var(--accent)';
-    selectedBtn.style.background = 'rgba(74,222,128,0.1)';
+  const kind = questionType(q);
+  let controls;
+  if (kind === 'completar') {
+    controls = `<label class="answer-field" for="fill-answer">Escribe la palabra o frase que falta</label>
+      <input id="fill-answer" type="text" maxlength="160" autocomplete="off" required>`;
+  } else if (kind === 'unir') {
+    controls = `<p class="answer-instruction">Elige una opción distinta para cada concepto.</p>
+      <div class="match-list">${q.terminos.map(term => `
+        <label class="match-row">
+          <span>${esc(term)}</span>
+          <select required aria-label="Relacionar ${esc(term)}">
+            <option value="">Selecciona una opción</option>
+            ${q.opciones.map((option, i) => `<option value="${i}">${esc(option)}</option>`).join('')}
+          </select>
+        </label>`).join('')}</div>`;
+  } else {
+    controls = `<div class="options">${q.opciones.map((option, index) => `
+      <label class="option-btn">
+        <input type="radio" name="answer" value="${index}" required>
+        <span class="option-letter" aria-hidden="true">${LETTERS[index]}</span>
+        <span>${esc(option)}</span>
+      </label>`).join('')}</div>`;
   }
 
-  state.studentAnswers.push({
-    question_id: q.id,
-    id: q.id,
-    selected: selectedIndex,
-    subtema: q.subtema || 'General',
-    pregunta: q.pregunta,
-    opciones: q.opciones,
-    // Nota de seguridad: 'correct' no se fija aquí si viene del modo público;
-    // será validado estrictamente en el backend.
-    correct: q.correcta !== undefined ? q.correcta : null,
+  const area = document.getElementById('question-area');
+  area.innerHTML = `
+    <div class="card quiz-card">
+      <div class="quiz-meta">
+        <div class="question-num">Pregunta ${curr + 1} de ${total} · ${questionLabels[kind]}</div>
+        <div id="quiz-timer" class="quiz-timer">⏱ ${formatTime(quizSecondsElapsed)}</div>
+      </div>
+      <h2 class="question-text" tabindex="-1">${esc(q.pregunta)}</h2>
+      <form id="answer-form">
+        ${controls}
+        <div class="quiz-next">
+          <button class="btn btn-primary" type="submit">
+            ${curr + 1 < total ? 'Siguiente pregunta →' : 'Enviar evaluación →'}
+          </button>
+        </div>
+      </form>
+    </div>`;
+  area.querySelector('h2').focus();
+  area.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    let selected;
+    if (kind === 'completar') {
+      selected = area.querySelector('#fill-answer').value.trim();
+      if (!selected) { toast('Escribe una respuesta', true); return; }
+    } else if (kind === 'unir') {
+      selected = [...area.querySelectorAll('select')].map(select => Number(select.value));
+      if (new Set(selected).size !== selected.length) {
+        toast('Elige una opción distinta para cada concepto', true);
+        return;
+      }
+    } else {
+      selected = Number(new FormData(event.currentTarget).get('answer'));
+    }
+    state.studentAnswers.push({ question_id: q.id, selected });
+    nextQuestion();
   });
-
-  document.getElementById('next-btn-area').style.display = 'block';
 }
 
 // ── Siguiente pregunta ────────────────────────────────────────────────────────
@@ -217,26 +251,25 @@ export async function showResults() {
   let total = state.myQuestions.length;
   let pct = 0;
 
-  const backendResult = await submitAttemptToBackend();
-
-  if (backendResult && backendResult.evaluated) {
-    evaluatedAnswers = backendResult.evaluated;
-    score = backendResult.attempt.puntaje;
-    total = backendResult.attempt.total_preguntas;
-    pct = backendResult.attempt.porcentaje;
+  if (state.studentMode) {
+    try {
+      const result = await submitAttemptToBackend();
+      evaluatedAnswers = result.evaluated;
+      score = result.attempt.puntaje;
+      total = result.attempt.total;
+      pct = result.attempt.porcentaje;
+    } catch (error) {
+      rc.innerHTML = `<div class="card alert alert-warn">
+        <p>${esc(error.message)}</p>
+        <button class="btn btn-primary" id="retry-submit">Reintentar envío</button>
+      </div>`;
+      rc.querySelector('#retry-submit').addEventListener('click', showResults);
+      return;
+    }
   } else {
-    // Modo local / standalone
-    evaluatedAnswers = state.studentAnswers.map(a => {
-      const isOk = a.selected === a.correct;
-      return {
-        pregunta: a.pregunta,
-        subtema: a.subtema,
-        opciones: a.opciones,
-        selected: a.selected,
-        correct: a.correct,
-        is_correct: isOk,
-        explicacion: '',
-      };
+    evaluatedAnswers = state.studentAnswers.map(({ selected }, index) => {
+      const question = state.myQuestions[index];
+      return { ...question, selected, correct: question.correcta, is_correct: isCorrect(question, selected) };
     });
     score = evaluatedAnswers.filter(a => a.is_correct).length;
     pct = Math.round((score / total) * 100);
@@ -247,11 +280,11 @@ export async function showResults() {
 
   const msg = pct >= 85 ? '¡Excelente! Dominas el tema.'
     : pct >= 70 ? 'Muy bien. Repasa los errores.'
-    : pct >= 50 ? 'Aprobado. Refuerza los conceptos fallidos.'
+    : pct >= 60 ? 'Aprobado. Refuerza los conceptos fallidos.'
     : 'Necesitas repasar el tema completo.';
 
   // Calcular subtemas
-  const subtemasMap = {};
+  const subtemasMap = Object.create(null);
   evaluatedAnswers.forEach(a => {
     const sub = a.subtema || 'General';
     if (!subtemasMap[sub]) subtemasMap[sub] = { ok: 0, total: 0 };
@@ -276,10 +309,12 @@ export async function showResults() {
     timestamp: Date.now(),
   };
 
-  state.results = state.results.filter(r => r.doc !== state.studentDoc);
-  state.results.push(result);
-  saveResults();
-  refreshStatsBadge();
+  if (!state.studentMode) {
+    state.results = state.results.filter(r => r.doc !== state.studentDoc);
+    state.results.push(result);
+    saveResults();
+    refreshStatsBadge();
+  }
 
   rc.innerHTML = `
     <div class="card">
@@ -294,14 +329,14 @@ export async function showResults() {
             <div class="score-label">${score}/${total}</div>
           </div>
         </div>
-        <p style="font-family:'Syne',sans-serif;font-size:16px;font-weight:600;color:var(--text);margin-top:8px">${state.studentName}</p>
-        <p style="font-size:12px;color:var(--text3);margin-top:2px">Doc: ${state.studentDoc} · Tiempo: ${formatTime(quizSecondsElapsed)}</p>
+        <p style="font-family:'Syne',sans-serif;font-size:16px;font-weight:600;color:var(--text);margin-top:8px">${esc(state.studentName)}</p>
+        <p style="font-size:12px;color:var(--text3);margin-top:2px">Doc: ${esc(state.studentDoc)} · Tiempo: ${formatTime(quizSecondsElapsed)}</p>
         <p style="font-size:13px;color:var(--text3);margin-top:4px">${msg}</p>
       </div>
 
       ${subtemasDebiles.length > 0
-        ? `<div class="alert alert-warn"><strong>Subtemas a reforzar:</strong> ${subtemasDebiles.join(' · ')}</div>`
-        : `<div class="alert" style="background:rgba(74,222,128,0.07);border-color:rgba(74,222,128,0.25);color:var(--accent2)">✓ ¡Excelente! Dominas todos los subtemas evaluados.</div>`}
+        ? `<div class="alert alert-warn"><strong>Subtemas a reforzar:</strong> ${esc(subtemasDebiles.join(' · '))}</div>`
+        : `<div class="alert alert-ok">✓ ¡Excelente! Dominas todos los subtemas evaluados.</div>`}
 
       <div class="divider"></div>
       <p style="font-size:12px;font-weight:500;color:var(--text3);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:10px">Tu desempeño por subtema</p>
@@ -312,7 +347,7 @@ export async function showResults() {
           const color = p >= 80 ? 'var(--accent)' : p >= 60 ? 'var(--warn)' : 'var(--danger)';
           const cls   = p >= 80 ? 'score-high'   : p >= 60 ? 'score-mid'  : 'score-low';
           return `<div class="topic-row">
-            <div class="topic-name">${sub}</div>
+            <div class="topic-name">${esc(sub)}</div>
             <div class="topic-bar-wrap"><div class="topic-bar" style="width:${p}%;background:${color}"></div></div>
             <div class="topic-pct ${cls}">${p}%</div>
             ${p < 60 ? '<span style="font-size:11px;padding:2px 7px;border-radius:20px;background:rgba(248,113,113,0.1);color:var(--danger);margin-left:6px">Reforzar</span>' : ''}
@@ -323,13 +358,13 @@ export async function showResults() {
       <p style="font-size:12px;font-weight:500;color:var(--text3);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:10px">Detalle de respuestas verificadas</p>
       ${evaluatedAnswers.map((a) => {
         const ok = a.is_correct;
-        const optSelected = (a.opciones && a.opciones[a.selected]) ? a.opciones[a.selected] : `Opción ${a.selected}`;
-        const optCorrect = (a.opciones && a.opciones[a.correct]) ? a.opciones[a.correct] : `Opción ${a.correct}`;
+        const optSelected = formatAnswer(a, a.selected);
+        const optCorrect = formatAnswer(a, a.correct);
         return `<div class="result-item ${ok ? 'result-ok' : 'result-fail'}">
           <span style="margin-right:6px">${ok ? '✓' : '✗'}</span>
-          <strong>${a.pregunta}</strong>
-          ${!ok ? `<br><span style="font-size:12px;opacity:0.85;margin-left:16px">Tu respuesta: ${optSelected} · Correcta: ${optCorrect}</span>` : ''}
-          ${a.explicacion ? `<br><span style="font-size:11px;color:var(--text2);margin-left:16px;display:block;margin-top:4px">💡 ${a.explicacion}</span>` : ''}
+          <strong>${esc(a.pregunta)}</strong>
+          ${!ok ? `<br><span style="font-size:12px;opacity:0.85;margin-left:16px">Tu respuesta: ${esc(optSelected)}${optCorrect ? ` · Correcta: ${esc(optCorrect)}` : ''}</span>` : ''}
+          ${a.explicacion ? `<br><span style="font-size:11px;color:var(--text2);margin-left:16px;display:block;margin-top:4px">💡 ${esc(a.explicacion)}</span>` : ''}
         </div>`;
       }).join('')}
     </div>
@@ -341,8 +376,14 @@ export async function showResults() {
       </div>
     </div>
     <div class="btn-row" style="margin-top:1rem">
-      <button class="btn" onclick="window.BioAula.retakeQuiz()">Reintentar prueba</button>
+      <button class="btn" onclick="window.BioAula.retakeQuiz()">Volver al inicio</button>
     </div>`;
+
+  const supportArea = rc.querySelector('#ai-support-area');
+  if (state.studentMode || !state.apiKey) {
+    supportArea.remove();
+    return;
+  }
 
   // Retroalimentación IA personalizada (funciona con API key o con proxy del servidor)
   try {
@@ -351,15 +392,15 @@ export async function showResults() {
       .map(a => ({
         pregunta: a.pregunta,
         subtema: a.subtema,
-        opcionElegida: a.opciones ? a.opciones[a.selected] : '',
-        opcionCorrecta: a.opciones ? a.opciones[a.correct] : '',
+        opcionElegida: formatAnswer(a, a.selected),
+        opcionCorrecta: formatAnswer(a, a.correct),
       }));
 
     const promptRes = await fetch('/api/student-feedback-prompt', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        studentName: state.studentName,
+        studentName: 'Estudiante',
         topic:       state.quiz.topic,
         pct,
         weakTopics: subtemasDebiles,
@@ -368,68 +409,44 @@ export async function showResults() {
     });
 
     const { prompt, system } = await promptRes.json();
-    let support = '';
-
-    if (state.apiKey) {
-      support = await callGemini(prompt, system);
-    } else {
-      // Usar proxy del backend
-      const execRes = await fetch('/api/execute-gemini', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, system }),
-      });
-      if (execRes.ok) {
-        const execData = await execRes.json();
-        support = execData.text || '';
-      }
-    }
+    const support = await generateAI(prompt, system);
 
     if (support) {
       const icon  = pct >= 80 ? '🌟' : '🧬';
       const title = pct >= 80 ? '¡Muy bien hecho!'            : 'Refuerzo personalizado para ti';
       const sub   = pct >= 80 ? 'Sigue así y llega más lejos' : 'Basado en tus errores específicos';
 
-      document.getElementById('ai-support-area').innerHTML = `
-        <div class="card" style="border-color:rgba(74,222,128,0.3)">
+      supportArea.innerHTML = `
+        <div class="card quiz-card">
           <div class="card-header">
             <div class="card-icon">${icon}</div>
-            <div><div class="card-title">${title}</div><div class="card-sub">${sub}</div></div>
+            <div><div class="card-title">${title}</div><div class="card-sub">${esc(sub)}</div></div>
           </div>
-          <div class="support-block">${support}</div>
+          <div class="support-block">${esc(support)}</div>
         </div>`;
     } else {
-      document.getElementById('ai-support-area').innerHTML = '';
+      supportArea.innerHTML = '';
     }
   } catch (_) {
-    document.getElementById('ai-support-area').innerHTML = '';
+    supportArea.innerHTML = '';
   }
 }
 
 // ── Enviar intento al backend y recibir evaluación auténtica ──────────────────
 
 async function submitAttemptToBackend() {
-  const quizId = state.quiz?._id;
-  if (!quizId) return null;
-  if (!state.studentAnswers || state.studentAnswers.length === 0) return null;
-
-  try {
-    const res = await fetch(`/api/quizzes/${quizId}/submit`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        nombre: state.studentName,
-        documento: state.studentDoc,
-        respuestas: state.studentAnswers,
-      }),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (err) {
-    console.warn('Error al enviar intento al servidor:', err);
-  }
-  return null;
+  const res = await fetch(`/api/quizzes/${state.quiz._id}/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      nombre: state.studentName,
+      documento: state.studentDoc,
+      respuestas: state.studentAnswers,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'No se pudo enviar la evaluación');
+  return data;
 }
 
 // ── Reintentar prueba ─────────────────────────────────────────────────────────

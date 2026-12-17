@@ -1,3 +1,4 @@
+from xml.sax.saxutils import escape
 from io import BytesIO
 from datetime import datetime
 from reportlab.lib.pagesizes import A4
@@ -63,7 +64,7 @@ def build_styles(base):
 
 
 def _make_info_table(data, styles):
-    rows = [[Paragraph(k, styles['BodySmallBold']), Paragraph(v, styles['BodySmall'])]
+    rows = [[Paragraph(k, styles['BodySmallBold']), Paragraph(escape(v), styles['BodySmall'])]
             for k, v in data]
     t = Table(rows, colWidths=[5.5 * cm, 10 * cm])
     t.setStyle(TableStyle([
@@ -118,8 +119,8 @@ def _make_students_table(students, styles):
         fecha = s.fecha.strftime('%d/%m/%Y') if s.fecha else '-'
         rows.append([
             Paragraph(str(i), styles['CellCenter']),
-            Paragraph(s.nombre_estudiante, styles['BodySmall']),
-            Paragraph(s.documento_estudiante, styles['BodySmall']),
+            Paragraph(escape(s.nombre_estudiante), styles['BodySmall']),
+            Paragraph(escape(s.documento_estudiante), styles['BodySmall']),
             Paragraph(f"{s.puntaje}/{s.total_preguntas}", styles['CellCenter']),
             Paragraph(f"{s.porcentaje}%", styles['CellCenter']),
             Paragraph(fecha, styles['CellCenter']),
@@ -153,7 +154,7 @@ def _make_failed_questions_table(failed, styles):
     for i, f in enumerate(failed, 1):
         rows.append([
             Paragraph(str(i), styles['CellCenter']),
-            Paragraph(f['pregunta'][:80], styles['BodySmall']),
+            Paragraph(escape(f['pregunta'][:80]), styles['BodySmall']),
             Paragraph(str(f['errores']), styles['CellCenter']),
             Paragraph(f"{f['pct_error']}%", styles['CellCenter']),
         ])

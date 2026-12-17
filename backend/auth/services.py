@@ -4,30 +4,26 @@ EMAIL_REGEX = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 
 
 def validate_registration(data):
-    if not data:
-        return 'Datos requeridos'
-    if not data.get('nombre') or not str(data['nombre']).strip():
-        return 'El nombre es requerido'
-    if not data.get('correo') or not str(data['correo']).strip():
-        return 'El correo es requerido'
-    correo = str(data['correo']).strip()
-    if not EMAIL_REGEX.match(correo):
-        return 'Formato de correo electrónico inválido'
-    password = str(data.get('password', ''))
-    if len(password) < 8:
+    error = validate_login(data)
+    if error:
+        return error
+    nombre = data.get('nombre')
+    if not isinstance(nombre, str) or not 1 <= len(nombre.strip()) <= 100:
+        return 'Escribe un nombre de hasta 100 caracteres'
+    if len(data['password']) < 8:
         return 'La contraseña debe tener al menos 8 caracteres'
-    rol = str(data.get('rol', 'estudiante')).strip().lower()
-    # Seguridad crítica: el rol 'admin' JAMÁS puede registrarse por la API pública
-    if rol not in ('estudiante', 'profesor'):
+    if data.get('rol', 'estudiante') not in ('estudiante', 'profesor'):
         return 'Rol inválido para registro público. Solo estudiante o profesor.'
     return None
 
 
 def validate_login(data):
-    if not data:
+    if not isinstance(data, dict):
         return 'Datos requeridos'
-    if not data.get('correo') or not str(data['correo']).strip():
-        return 'El correo es requerido'
-    if not data.get('password'):
-        return 'La contraseña es requerida'
+    correo = data.get('correo')
+    if not isinstance(correo, str) or len(correo) > 120 or not EMAIL_REGEX.fullmatch(correo.strip()):
+        return 'Formato de correo electrónico inválido'
+    password = data.get('password')
+    if not isinstance(password, str) or not password or len(password.encode('utf-8', errors='replace')) > 72:
+        return 'La contraseña es requerida y admite hasta 72 bytes'
     return None

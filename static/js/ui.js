@@ -70,7 +70,7 @@ export function switchMatTab(t) {
 export function setGenerating(v) {
   document.getElementById('gen-dots').style.display  = v ? 'inline-flex' : 'none';
   document.getElementById('gen-label').textContent   = v
-    ? 'Generando con Gemini 2.5...'
+    ? 'Generando con IA...'
     : 'Generar banco de preguntas + apoyo →';
   document.getElementById('gen-btn').disabled = v;
 }
@@ -93,8 +93,6 @@ export function refreshStatsBadge() {
 export function showApp() {
   document.getElementById('setup-screen').style.display = 'none';
   document.getElementById('app').style.display = 'flex';
-  const el = document.getElementById('apikey-edit');
-  if (el) el.value = state.apiKey;
 }
 
 // ── Detalle de estudiante ─────────────────────────────────────────────────────

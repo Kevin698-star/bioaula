@@ -94,8 +94,8 @@ class BioAulaTestCase(unittest.TestCase):
         quiz_res = self.client.post('/api/quizzes', json={
             'titulo': 'Genética y Mendel',
             'nivel': 'bachillerato',
-            'numQ': 2,
-            'bankSize': 2,
+            'numQ': 1,
+            'bankSize': 1,
             'apoyo': 'Resumen sobre genética mendeliana.',
             'banco': [
                 {
@@ -163,7 +163,7 @@ class BioAulaTestCase(unittest.TestCase):
         self.assertEqual(res_data['attempt']['puntaje'], 0)
         self.assertEqual(res_data['attempt']['porcentaje'], 0)
         self.assertFalse(res_data['evaluated'][0]['is_correct'])
-        self.assertEqual(res_data['evaluated'][0]['correct'], 1)
+        self.assertNotIn('correct', res_data['evaluated'][0])
 
     def test_06_generacion_reporte_pdf(self):
         """Valida que ReportLab genere el PDF correctamente en memoria."""

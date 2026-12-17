@@ -45,7 +45,7 @@ def get_quiz_report_data(quiz):
                         'errores': 0,
                     }
                 errors_by_q[qtext]['total'] += 1
-                if r.get('selected') != r.get('correct'):
+                if not r.get('is_correct', r.get('selected') == r.get('correct')):
                     errors_by_q[qtext]['errores'] += 1
         except Exception:
             pass

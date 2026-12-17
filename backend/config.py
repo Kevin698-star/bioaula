@@ -1,5 +1,6 @@
 import os
 import sys
+import secrets
 
 basedir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if basedir not in sys.path:
@@ -12,7 +13,7 @@ load_dotenv(os.path.join(basedir, '.env'))
 
 
 class Config:
-    SECRET_KEY = os.environ.get('SECRET_KEY', 'bioaula-secret-key-change-in-production-32chars')
+    SECRET_KEY = os.environ.get('SECRET_KEY') or secrets.token_urlsafe(48)
 
     # Resolver SQLite de forma absoluta y normalizada con barras inclinadas hacia adelante (evita errores en Windows)
     _raw_db = os.environ.get('DATABASE_URL')
@@ -23,6 +24,11 @@ class Config:
         SQLALCHEMY_DATABASE_URI = _raw_db.replace('\\', '/')
 
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    JWT_SECRET_KEY = os.environ.get('JWT_SECRET_KEY', 'bioaula-jwt-secret-change-in-production-32')
+    JWT_SECRET_KEY = os.environ.get('JWT_SECRET_KEY') or secrets.token_urlsafe(48)
     JWT_ACCESS_TOKEN_EXPIRES = 86400
     GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+
+    MAX_CONTENT_LENGTH = 12 * 1024 * 1024
+    MAX_FORM_MEMORY_SIZE = 256 * 1024
+    MAX_FORM_PARTS = 20
+    TEACHER_INVITE_CODE = os.environ.get('TEACHER_INVITE_CODE', '')

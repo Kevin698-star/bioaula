@@ -1,3 +1,4 @@
+import { escapeHtml as esc } from './html.js';
 /**
  * BioAula · files.js
  * Manejo de carga y previsualización de archivos del material de clase con parsing real.
@@ -129,7 +130,7 @@ export function renderFileList() {
     return `
       <div class="file-chip">
         <span>${icon}</span>
-        <span class="file-chip-name">${f.name}</span>
+        <span class="file-chip-name">${esc(f.name)}</span>
         <span class="file-chip-remove" data-index="${i}">✕</span>
       </div>`;
   }).join('');

@@ -22,16 +22,17 @@ Los profesores suben material de clase, la IA genera bancos de preguntas únicos
 - Protección: un admin no puede eliminarse a sí mismo
 
 ### Gestión de Pruebas
-- Generación automática de bancos de preguntas mediante **Gemini 2.5 Flash**
-- Cada estudiante recibe preguntas únicas seleccionadas determinísticamente por su nombre
+- Generación automática de bancos de preguntas mediante **el proveedor de IA configurado**
+- Formatos combinables: selección múltiple, verdadero o falso, unir conceptos y completar
+- Cada evaluación compartida asigna una selección por documento y prioriza la variedad de formatos
 - Persistencia en base de datos SQLite (preparado para PostgreSQL)
 - Compartición mediante enlaces públicos o código QR
 - Soporta material de entrada: texto, PDF, DOCX, TXT, imágenes, URLs de YouTube
 
 ### Evaluaciones
 - Registro automático de intentos de estudiantes
-- Deduplicación de resultados por documento de identidad
-- Retroalimentación personalizada por estudiante generada por IA
+- Un intento registrado por documento en cada evaluación compartida
+- Resultados individuales por subtema. La vista de práctica puede generar retroalimentación con una clave de Gemini
 - Material de estudio generado automáticamente para cada tema
 
 ### Estadísticas e Informes
@@ -234,6 +235,7 @@ bioaula/
 | `POST` | `/api/quizzes` | JWT | Crear nueva prueba con preguntas |
 | `GET` | `/api/quizzes` | JWT | Listar pruebas (propias o todas si admin) |
 | `GET` | `/api/quizzes/:id` | JWT | Obtener prueba con preguntas |
+| `POST` | `/api/quizzes/:id/start` | — | Obtener preguntas asignadas |
 | `POST` | `/api/quizzes/:id/submit` | — | Enviar intento de estudiante |
 | `GET` | `/api/quizzes/:id/attempts` | JWT | Listar intentos de una prueba |
 | `GET` | `/api/quizzes/:id/report` | JWT | Descargar informe PDF |
@@ -243,6 +245,7 @@ bioaula/
 | Método | Endpoint | Auth | Descripción |
 |--------|----------|------|-------------|
 | `GET` | `/api/public/quizzes/:id` | — | Obtener datos públicos de una prueba |
+| `GET` | `/api/public/quizzes/:id/qr.png` | — | Código QR de la evaluación |
 
 ### Administración (`/api/admin`)
 
@@ -258,8 +261,8 @@ bioaula/
 
 | Método | Endpoint | Auth | Descripción |
 |--------|----------|------|-------------|
-| `POST` | `/api/rag/index-document` | — | Indexar documento (document_id + text) |
-| `POST` | `/api/rag/search` | — | Búsqueda semántica (query + document_id) |
+| `POST` | `/api/rag/index-document` | Profesor/Admin | Indexar documento (document_id + text) |
+| `POST` | `/api/rag/search` | Profesor/Admin | Búsqueda semántica (query + document_id) |
 
 ### Utilidades (`app.py`)
 
@@ -268,6 +271,8 @@ bioaula/
 | `POST` | `/api/validate-key` | — | Validar formato de API Key de Gemini |
 | `POST` | `/api/parse-file` | — | Extraer texto de archivos (TXT, MD, CSV) |
 | `POST` | `/api/build-prompts` | — | Construir prompts para Gemini con material |
+| `POST` | `/api/execute-gemini` | Profesor/Admin | Generar con la clave del servidor |
+| `POST` | `/api/generate-ai` | Clave personal | Generar con un proveedor predefinido |
 | `POST` | `/api/teacher-analysis-prompt` | — | Prompt de análisis pedagógico para profesor |
 | `POST` | `/api/student-feedback-prompt` | — | Prompt de retroalimentación para estudiante |
 
@@ -297,6 +302,8 @@ source venv/bin/activate
 pip install -r requirements.txt
 
 # 4. Crear archivo .env desde la plantilla
+# Windows (PowerShell): Copy-Item .env.example .env
+# macOS / Linux:
 cp .env.example .env
 
 # 5. Ejecutar suite de pruebas
@@ -324,18 +331,26 @@ docker compose logs -f
 docker compose down
 ```
 
-### Seguridad y Arquitectura Anti-Fraude
+### Evaluaciones compartidas y seguridad
 
-- **Protección de respuestas:** El endpoint público `/api/public/quizzes/<id>` utiliza `to_public_dict()` para no exponer nunca las respuestas correctas ni explicaciones en el frontend antes de la evaluación.
-- **Calificación en el servidor:** El backend evalúa cada respuesta contra la base de datos de manera estricta y deduplica intentos por documento de identidad.
-- **Control de roles:** La creación de usuarios con rol `admin` está bloqueada en la API pública de registro y reservada exclusivamente para administradores autenticados.
-- **Proxy de IA:** Los estudiantes pueden recibir retroalimentación pedagógica personalizada a través del proxy del backend sin necesidad de tener una API key individual de Google AI Studio.
+- Selecciona los formatos en **Configurar prueba**. Los cuatro vienen activados. Para completar, la calificación admite las variantes registradas en el banco e ignora mayúsculas, tildes y espacios repetidos. Para unir, cada término debe corresponder correctamente para obtener el punto.
+- Inicia sesión como profesor para guardar y compartir. El enlace y el QR apuntan a una evaluación guardada. Si tienes enlaces antiguos que contienen `?mode=estudiante&quiz=...`, comparte el nuevo enlace desde **Mis pruebas creadas**.
+- El servidor valida el conjunto asignado, la cantidad y los tipos de las respuestas. Una segunda entrega modificada con el mismo documento recibe un error. Si se repite exactamente el envío por un fallo de red, se recupera el resultado existente.
+- El resultado público incluye el puntaje y cuáles preguntas se acertaron. El profesor conserva el detalle de las soluciones. Los documentos ingresados en el enlace público son declarados por el estudiante y no se verifican contra un registro de identidad.
+- El proxy de Gemini y el índice RAG requieren rol profesor o administrador. El índice RAG separa el material por cuenta. La aplicación aplica límites de solicitudes al acceso, la carga de archivos, el uso del proxy y la entrega de intentos. Los límites se mantienen en memoria en el proceso de la aplicación.
+- El ZIP se entrega sin bases de datos, índice de documentos ni credenciales. Para conservar datos existentes, respalda tu base y configura `DATABASE_URL` para apuntar a ella o copia tu `bioaula.db` a la ubicación correspondiente. Al iniciar se crea la tabla de control de nuevos envíos, y los bancos de selección múltiple existentes siguen disponibles.
 
-### Configuración de API Key de Gemini
+### Configuración del proveedor de IA
 
-1. Ve a [Google AI Studio](https://aistudio.google.com/apikey)
-2. Crea una API Key gratuita (Gemini 2.5 Flash — 1M tokens)
-3. Puedes ingresarla en la interfaz de BioAula (se guarda en tu navegador) o definir `GEMINI_API_KEY` en tu archivo `.env` del servidor.
+En **Ajustes**, selecciona Gemini, OpenAI, Anthropic Claude, Groq u OpenRouter. Ingresa una clave emitida por el servicio seleccionado y confirma el identificador del modelo. Puedes editar el modelo según los permisos de tu cuenta.
+
+**Otro compatible con OpenAI** acepta una URL base HTTPS, por ejemplo `https://api.ejemplo.com/v1`, y añade `/chat/completions` cuando corresponde. El servicio debe aceptar autenticación Bearer, Chat Completions y conexiones CORS desde el navegador. BioAula envía las solicitudes de esta opción directamente al destino indicado. Con los proveedores predefinidos, el servidor reenvía la solicitud al endpoint oficial. La clave personal permanece en la sesión de la pestaña y se elimina con **Quitar clave personal** o al cerrar sesión.
+
+Los modelos con visión pueden procesar imágenes. Si un PDF carece de texto extraíble, usa Gemini o Claude con un modelo que admita PDF, o conviértelo a texto antes de cargarlo.
+
+El administrador puede mantener `GEMINI_API_KEY` en `.env` como opción institucional para docentes que no hayan configurado una clave personal. Si activas esa clave, define `TEACHER_INVITE_CODE` para permitir autorregistro docente con invitación. Sin código, un administrador debe crear esas cuentas. En instalaciones sin clave de servidor, el registro docente sigue abierto salvo que configures una invitación.
+
+En una instalación persistente configura valores aleatorios y distintos para `SECRET_KEY` y `JWT_SECRET_KEY`. Puedes generar cada uno con `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Si una clave fue incluida en un ZIP anterior, revócala y genera una nueva.
 
 ### Configuración de RAG (opcional)
 
@@ -349,7 +364,7 @@ Por defecto, BioAula usa **Sentence Transformers** (`all-MiniLM-L6-v2`) para emb
 ollama pull nomic-embed-text
 ```
 
-Si Ollama no está disponible, BioAula usa automáticamente Sentence Transformers o el fallback nativo. Si RAG no está activo, el sistema envía el documento completo a Gemini.
+Si Ollama no está disponible, BioAula usa automáticamente Sentence Transformers o el fallback nativo. Si RAG no está activo, la generación usa el material de entrada dentro de los límites de la solicitud.
 
 ---
 
@@ -359,7 +374,7 @@ Si Ollama no está disponible, BioAula usa automáticamente Sentence Transformer
 | Tecnología | Versión | Uso |
 |-----------|---------|-----|
 | Python | 3.10+ | Lenguaje principal |
-| Flask | 3.0+ | Framework web |
+| Flask | 3.1+ | Framework web |
 | SQLAlchemy | 3.1+ | ORM y base de datos |
 | Flask-JWT-Extended | 4.6+ | Autenticación JWT |
 | Flask-Bcrypt | 1.0+ | Hash de contraseñas |

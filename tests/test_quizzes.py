@@ -79,7 +79,8 @@ def test_submit_attempt_server_side_grading(client, teacher_auth):
     assert result['attempt']['puntaje'] == 0
     assert result['attempt']['porcentaje'] == 0
     assert result['evaluated'][0]['is_correct'] is False
-    assert result['evaluated'][0]['correct'] == 0
+    assert 'correct' not in result['evaluated'][0]
+    assert 'explicacion' not in result['evaluated'][0]
 
 
 def test_submit_attempt_deduplication(client, teacher_auth):
@@ -104,14 +105,55 @@ def test_submit_attempt_deduplication(client, teacher_auth):
     })
 
     # Segundo intento del mismo documento
-    client.post(f'/api/quizzes/{quiz_id}/submit', json={
+    response = client.post(f'/api/quizzes/{quiz_id}/submit', json={
         'nombre': 'Laura Gómez',
         'documento': '98765432',
         'respuestas': [{'selected': 0, 'pregunta': '¿Función de la mitocondria?'}]
     })
+    assert response.status_code == 409
 
     # Verificar que en los intentos registrados solo hay 1 fila para ese estudiante
     attempts_res = client.get(f'/api/quizzes/{quiz_id}/attempts', headers=teacher_auth)
     attempts = attempts_res.get_json()['attempts']
     assert len(attempts) == 1
-    assert attempts[0]['puntaje'] == 1
+    assert attempts[0]['puntaje'] == 0
+
+
+def test_mixed_quiz_assignment_and_grading(client, teacher_auth):
+    banco = [
+        {'tipo': 'multiple', 'pregunta': '¿Cuál es el pigmento?', 'opciones': ['Clorofila', 'Glucosa'], 'correcta': 0},
+        {'tipo': 'verdadero_falso', 'pregunta': 'Las plantas respiran.', 'opciones': ['Verdadero', 'Falso'], 'correcta': 0},
+        {'tipo': 'unir', 'pregunta': 'Relaciona los conceptos.', 'terminos': ['Raíz', 'Hoja'],
+         'opciones': ['Fotosíntesis', 'Absorción'], 'correcta': [1, 0]},
+        {'tipo': 'completar', 'pregunta': 'La molécula energética es ___.', 'correcta': ['ATP', 'adenosín trifosfato']},
+        {'tipo': 'multiple', 'pregunta': '¿Qué gas se libera?', 'opciones': ['Oxígeno', 'Nitrógeno'], 'correcta': 0},
+    ]
+    response = client.post('/api/quizzes', json={
+        'titulo': 'Biología vegetal', 'numQ': 4, 'banco': banco,
+    }, headers=teacher_auth)
+    assert response.status_code == 201
+    quiz = response.get_json()['quiz']
+    path = f"/api/quizzes/{quiz['id']}"
+    student = {'nombre': 'Ana', 'documento': '123456789'}
+    questions = client.post(f'{path}/start', json=student).get_json()['preguntas']
+    assert {q['tipo'] for q in questions} == {'multiple', 'verdadero_falso', 'unir', 'completar'}
+    assert all('correcta' not in q and 'explicacion' not in q for q in questions)
+
+    by_type = {'multiple': 0, 'verdadero_falso': 0, 'unir': [1, 0], 'completar': '  ADENOSIN   TRIFOSFATO  '}
+    answers = [{'question_id': q['id'], 'selected': by_type[q['tipo']]} for q in questions]
+    assert client.post(f'{path}/submit', json={**student, 'respuestas': answers[:-1]}).status_code == 400
+    assert client.post(f'{path}/submit', json={
+        **student, 'respuestas': [answers[0], answers[0], *answers[2:]],
+    }).status_code == 400
+    unassigned = next(q['id'] for q in quiz['banco'] if q['id'] not in {i['question_id'] for i in answers})
+    assert client.post(f'{path}/submit', json={
+        **student, 'respuestas': [{'question_id': unassigned, 'selected': 0}, *answers[1:]],
+    }).status_code == 400
+    payload = {**student, 'respuestas': answers}
+    submitted = client.post(f'{path}/submit', json=payload)
+    assert submitted.status_code == 201
+    assert submitted.get_json()['attempt']['puntaje'] == 4
+    assert client.post(f'{path}/submit', json=payload).status_code == 200
+    attempts = client.get(f'{path}/attempts', headers=teacher_auth).get_json()['attempts']
+    assert len(attempts) == 1
+    assert attempts[0]['subtemas']['General'] == {'ok': 4, 'total': 4}

@@ -15,7 +15,8 @@ class TestConfig:
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SECRET_KEY = 'test-secret-key'
-    JWT_SECRET_KEY = 'test-jwt-secret-key'
+    JWT_SECRET_KEY = 'test-jwt-secret-key-for-test-suite-only'
+    RATELIMIT_ENABLED = False
     JWT_ACCESS_TOKEN_EXPIRES = 3600
 
 

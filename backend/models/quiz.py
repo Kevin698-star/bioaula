@@ -67,24 +67,28 @@ class QuizQuestion(db.Model):
     subtema = db.Column(db.String(100), nullable=True)
 
     def to_dict(self):
-        """Incluye la respuesta correcta y explicación (uso exclusivo profesor/backend)."""
-        return {
-            'id': self.id,
-            'pregunta': self.pregunta,
-            'opciones': json.loads(self.opciones) if self.opciones else [],
-            'correcta': self.respuesta_correcta,
-            'explicacion': self.explicacion,
-            'subtema': self.subtema,
-        }
+        stored = json.loads(self.opciones) if self.opciones else []
+        data = self.to_public_dict(stored)
+        data['correcta'] = stored['correcta'] if isinstance(stored, dict) else self.respuesta_correcta
+        data['explicacion'] = self.explicacion
+        return data
 
-    def to_public_dict(self):
-        """Oculta deliberadamente la respuesta correcta para evitar filtraciones en el cliente."""
-        return {
+    def to_public_dict(self, stored=None):
+        if stored is None:
+            stored = json.loads(self.opciones) if self.opciones else []
+        data = {
             'id': self.id,
             'pregunta': self.pregunta,
-            'opciones': json.loads(self.opciones) if self.opciones else [],
+            'tipo': 'multiple',
+            'opciones': stored,
             'subtema': self.subtema,
         }
+        if isinstance(stored, dict):
+            data['tipo'] = stored['tipo']
+            data['opciones'] = stored.get('opciones', [])
+            if data['tipo'] == 'unir':
+                data['terminos'] = stored['terminos']
+        return data
 
 
 class QuizAttempt(db.Model):
@@ -122,7 +126,7 @@ class QuizAttempt(db.Model):
                     if sub not in subtemas:
                         subtemas[sub] = {'ok': 0, 'total': 0}
                     subtemas[sub]['total'] += 1
-                    if r.get('selected') == r.get('correct'):
+                    if r.get('is_correct', r.get('selected') == r.get('correct')):
                         subtemas[sub]['ok'] += 1
                 d['subtemas'] = subtemas
             except Exception:
@@ -132,3 +136,11 @@ class QuizAttempt(db.Model):
             d['respuestas'] = []
             d['subtemas'] = {}
         return d
+
+
+class QuizSubmission(db.Model):
+    """Reserva única para envíos nuevos, compatible con bases históricas."""
+    __tablename__ = 'quiz_submissions'
+
+    quiz_id = db.Column(db.Integer, db.ForeignKey('quizzes.id'), primary_key=True)
+    documento = db.Column(db.String(50), primary_key=True)

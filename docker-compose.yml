@@ -8,10 +8,11 @@ services:
     ports:
       - "5000:5000"
     environment:
-      - SECRET_KEY=${SECRET_KEY:-bioaula-prod-secret-change-me-32chars}
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-bioaula-prod-jwt-change-me-32chars}
+      - SECRET_KEY=${SECRET_KEY:-}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-}
       - DATABASE_URL=sqlite:////app/instance/bioaula.db
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - TEACHER_INVITE_CODE=${TEACHER_INVITE_CODE:-}
     volumes:
       - bioaula_data:/app/instance
       - chroma_data:/app/data/chroma

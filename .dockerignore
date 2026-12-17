@@ -8,3 +8,6 @@ __pycache__
 .gitignore
 bioaula.db
 data/chroma
+instance
+.venv
+.pytest_cache

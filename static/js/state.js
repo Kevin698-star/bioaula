@@ -1,11 +1,21 @@
+import { providers, requestAI } from './ai.js';
+
 /**
  * BioAula · state.js
- * Estado global de la aplicación y comunicación con la API de Gemini.
+ * Estado global de la aplicación y configuración de IA.
  */
 
 // ── Estado global ─────────────────────────────────────────────────────────────
+const previousKey = sessionStorage.getItem('bioaula_key') || '';
+let ai = { provider: 'gemini', model: providers.gemini.model, key: previousKey, base: '' };
+try {
+  const saved = JSON.parse(sessionStorage.getItem('bioaula_ai'));
+  if (saved && Object.hasOwn(providers, saved.provider)) ai = saved;
+} catch (_) {}
+
 export const state = {
-  apiKey:        localStorage.getItem('bioaula_key') || '',
+  ai,
+  get apiKey() { return this.ai.key; },
   quiz:          null,           // { topic, nivel, numQ, bankSize, banco, apoyo }
   results:       [],             // [{ name, doc, score, total, pct, subtemas, ... }]
   uploadedFiles: [],             // [{ name, content, type, mime }]
@@ -17,42 +27,21 @@ export const state = {
   studentMode:   false,
 };
 
-// ── Gemini API ─────────────────────────────────────────────────────────────────
+export function generateAI(prompt, system = '', parts = [], jsonOutput = false) {
+  return requestAI(state.ai, prompt, system, parts, jsonOutput);
+}
 
-/**
- * Llama a la API de Gemini con un prompt y un system instruction opcional.
- * @param {string} prompt   - Mensaje del usuario
- * @param {string} system   - Instrucción de sistema (opcional)
- * @param {Array}  extraParts - Partes adicionales (imágenes, documentos)
- * @returns {Promise<string>} Texto de respuesta
- */
-export async function callGemini(prompt, system = '', extraParts = []) {
-  const parts = [...extraParts, { text: prompt }];
-  const body = {
-    contents: [{ role: 'user', parts }],
-    generationConfig: { temperature: 0.9, maxOutputTokens: 8192 },
-  };
-  if (system) body.systemInstruction = { parts: [{ text: system }] };
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${state.apiKey}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-  );
-
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err?.error?.message || 'Error de API');
-  }
-
-  const data = await res.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+export function saveAI(settings) {
+  state.ai = settings;
+  sessionStorage.setItem('bioaula_ai', JSON.stringify(settings));
+  sessionStorage.removeItem('bioaula_key');
 }
 
 // ── Utilidades de persistencia ─────────────────────────────────────────────────
 
 export function saveQuiz(quiz) {
   state.quiz = quiz;
-  localStorage.setItem('bioaula_quiz', JSON.stringify(quiz));
+  sessionStorage.setItem('bioaula_quiz', JSON.stringify(quiz));
 }
 
 export function saveResults() {
@@ -61,7 +50,7 @@ export function saveResults() {
 
 export function loadPersistedData() {
   try {
-    const savedQuiz = localStorage.getItem('bioaula_quiz');
+    const savedQuiz = sessionStorage.getItem('bioaula_quiz');
     if (savedQuiz) state.quiz = JSON.parse(savedQuiz);
   } catch (_) {}
 

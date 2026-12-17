@@ -6,35 +6,24 @@
   <title>BioAula · Crear cuenta</title>
   <meta name="description" content="Crea tu cuenta en BioAula y accede a la plataforma educativa de biología con IA generativa.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-    :root {
-      --bg:          #080d0a;
-      --surface:     #0f1a12;
-      --card:        rgba(255,255,255,0.035);
-      --card-border: rgba(74,222,128,0.12);
-      --accent:      #4ade80;
-      --accent2:     #22c55e;
-      --accent-glow: rgba(74,222,128,0.18);
-      --text1:       #f0fdf4;
-      --text2:       #a3c4a8;
-      --text3:       #5a8a68;
-      --danger:      #f87171;
+    .auth-page {
+      --card: var(--surface);
+      --card-border: var(--border2);
+      --text1: var(--text);
       --danger-glow: rgba(248,113,113,0.15);
-      --input-bg:    rgba(255,255,255,0.04);
-      --input-border: rgba(74,222,128,0.15);
-      --input-focus: rgba(74,222,128,0.35);
-      --radius:      14px;
-      --radius-sm:   8px;
-      --transition:  0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      --input-bg: var(--bg2);
+      --input-border: var(--border2);
+      --input-focus: var(--accent);
     }
 
     html, body {
       min-height: 100%;
-      font-family: 'Inter', system-ui, sans-serif;
+      font-family: 'DM Sans', system-ui, sans-serif;
       background: var(--bg);
       color: var(--text1);
     }
@@ -49,13 +38,13 @@
     }
     .bg-orb-1 {
       width: 500px; height: 500px;
-      background: radial-gradient(circle, rgba(74,222,128,0.11) 0%, transparent 70%);
+      background: radial-gradient(circle, rgba(167,139,250,0.11) 0%, transparent 70%);
       top: -150px; right: -100px;
       animation: drift1 14s ease-in-out infinite alternate;
     }
     .bg-orb-2 {
       width: 350px; height: 350px;
-      background: radial-gradient(circle, rgba(34,197,94,0.07) 0%, transparent 70%);
+      background: radial-gradient(circle, rgba(129,140,248,0.07) 0%, transparent 70%);
       bottom: -100px; left: -80px;
       animation: drift2 18s ease-in-out infinite alternate;
     }
@@ -65,8 +54,8 @@
     .bg-grid {
       position: fixed; inset: 0; z-index: 0;
       background-image:
-        linear-gradient(rgba(74,222,128,0.03) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(74,222,128,0.03) 1px, transparent 1px);
+        linear-gradient(rgba(167,139,250,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(167,139,250,0.03) 1px, transparent 1px);
       background-size: 48px 48px;
     }
 
@@ -98,7 +87,7 @@
     .brand-link { text-decoration: none; display: flex; align-items: center; gap: 0.6rem; justify-content: center; }
     .brand-icon {
       width: 40px; height: 40px;
-      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      background: linear-gradient(135deg, var(--accent3), var(--primary-end));
       border-radius: 10px;
       display: flex; align-items: center; justify-content: center;
       font-size: 18px;
@@ -120,9 +109,9 @@
       padding: 2.25rem 2rem;
       backdrop-filter: blur(20px);
       box-shadow:
-        0 0 0 1px rgba(74,222,128,0.04) inset,
+        0 0 0 1px rgba(167,139,250,0.04) inset,
         0 20px 60px rgba(0,0,0,0.5),
-        0 0 40px rgba(74,222,128,0.04);
+        0 0 40px rgba(167,139,250,0.04);
     }
 
     .auth-header { margin-bottom: 1.75rem; }
@@ -175,12 +164,12 @@
     .form-input::placeholder { color: var(--text3); }
     .form-input:focus {
       border-color: var(--input-focus);
-      background: rgba(74,222,128,0.05);
-      box-shadow: 0 0 0 3px rgba(74,222,128,0.08);
+      background: rgba(167,139,250,0.05);
+      box-shadow: 0 0 0 3px rgba(167,139,250,0.08);
     }
     .form-input.is-valid {
       border-color: var(--accent2);
-      box-shadow: 0 0 0 3px rgba(34,197,94,0.1);
+      box-shadow: 0 0 0 3px rgba(129,140,248,0.1);
     }
     .form-input.is-invalid {
       border-color: var(--danger);
@@ -196,7 +185,7 @@
       background-repeat: no-repeat;
       background-position: right 0.9rem center;
     }
-    select.form-input option { background: #0f1a12; color: var(--text1); }
+    select.form-input option { background: var(--surface); color: var(--text1); }
 
     /* Toggle password */
     .toggle-pass {
@@ -263,9 +252,9 @@
     .role-label .role-emoji { font-size: 1.5rem; }
     .role-option:checked + .role-label {
       border-color: var(--accent);
-      background: rgba(74,222,128,0.08);
+      background: rgba(167,139,250,0.08);
       color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(74,222,128,0.1);
+      box-shadow: 0 0 0 3px rgba(167,139,250,0.1);
     }
 
     /* ── Submit ── */
@@ -275,29 +264,29 @@
       padding: 0.875rem 1.5rem;
       border: none;
       border-radius: var(--radius-sm);
-      background: linear-gradient(135deg, var(--accent), var(--accent2));
-      color: #0a1a0e;
+      background: linear-gradient(135deg, var(--accent3), var(--primary-end));
+      color: #fff;
       font-family: 'Syne', sans-serif;
       font-size: 0.9375rem;
       font-weight: 700;
       letter-spacing: 0.02em;
       cursor: pointer;
       transition: opacity var(--transition), transform var(--transition), box-shadow var(--transition);
-      box-shadow: 0 4px 24px rgba(74,222,128,0.25);
+      box-shadow: 0 4px 24px rgba(167,139,250,0.25);
       display: flex; align-items: center; justify-content: center; gap: 0.5rem;
     }
     .btn-submit:hover:not(:disabled) {
       opacity: 0.92;
       transform: translateY(-1px);
-      box-shadow: 0 6px 32px rgba(74,222,128,0.35);
+      box-shadow: 0 6px 32px rgba(167,139,250,0.35);
     }
     .btn-submit:active:not(:disabled) { transform: translateY(0); }
     .btn-submit:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 
     .spinner {
       width: 16px; height: 16px;
-      border: 2px solid rgba(10,26,14,0.3);
-      border-top-color: #0a1a0e;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
       border-radius: 50%;
       animation: spin 0.7s linear infinite;
       display: none;
@@ -334,8 +323,8 @@
       position: fixed;
       bottom: 1.5rem; left: 50%;
       transform: translateX(-50%) translateY(80px);
-      background: rgba(15,26,18,0.95);
-      border: 1px solid rgba(74,222,128,0.2);
+      background: rgba(19,17,43,0.95);
+      border: 1px solid rgba(167,139,250,0.2);
       border-radius: 12px;
       padding: 0.75rem 1.25rem;
       font-size: 0.875rem;
@@ -350,7 +339,7 @@
     }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     #toast.error   { border-color: rgba(248,113,113,0.35); color: #fca5a5; }
-    #toast.success { border-color: rgba(74,222,128,0.35); color: var(--accent); }
+    #toast.success { border-color: rgba(167,139,250,0.35); color: var(--accent); }
 
     @media (max-width: 480px) {
       .auth-card { padding: 1.75rem 1.25rem; }
@@ -358,7 +347,7 @@
     }
   </style>
 </head>
-<body>
+<body class="auth-page">
   <div class="bg-grid"></div>
   <div class="bg-orb bg-orb-1"></div>
   <div class="bg-orb bg-orb-2"></div>
@@ -369,7 +358,7 @@
 
       <!-- Brand -->
       <a href="/" class="brand-link" aria-label="Ir al inicio">
-        <div class="brand-icon">🌿</div>
+        <div class="brand-icon">✦</div>
         <span class="brand-name">BioAula</span>
       </a>
 
@@ -380,7 +369,7 @@
           <p class="auth-subtitle">Únete a la plataforma educativa de biología con IA</p>
         </div>
 
-        <form id="register-form" onsubmit="return false;" novalidate>
+        <form id="register-form" novalidate>
 
           <!-- Nombre -->
           <div class="form-field">
@@ -466,7 +455,16 @@
             </div>
           </div>
 
-          <button type="submit" class="btn-submit" id="reg-btn" onclick="doRegister()">
+          {% if config.TEACHER_INVITE_CODE %}
+          <div class="form-field" id="invite-field" hidden>
+            <label class="form-label" for="invite-code">Código de invitación de profesor</label>
+            <input class="form-input" id="invite-code" type="password" maxlength="160" autocomplete="off">
+          </div>
+          {% elif config.GEMINI_API_KEY %}
+          <p class="terms-note">Las cuentas de profesor las habilita el administrador.</p>
+          {% endif %}
+
+          <button type="submit" class="btn-submit" id="reg-btn">
             <div class="spinner" aria-hidden="true"></div>
             <span class="btn-text">Crear cuenta →</span>
           </button>
@@ -557,6 +555,15 @@ passInput.addEventListener('blur', function() {
 });
 
 // ── Submit ────────────────────────────────────────────────────────
+const inviteField = document.getElementById('invite-field');
+if (inviteField) {
+  for (const option of document.querySelectorAll('input[name="rol"]')) {
+    option.addEventListener('change', () => {
+      inviteField.hidden = !document.getElementById('rol-profesor').checked;
+    });
+  }
+}
+
 async function doRegister() {
   const nombre   = document.getElementById('reg-name').value.trim();
   const correo   = document.getElementById('reg-email').value.trim();
@@ -580,6 +587,7 @@ async function doRegister() {
   }
   if (!valid) return;
 
+  if (btn.disabled) return;
   btn.disabled = true;
   btn.classList.add('loading');
 
@@ -587,13 +595,13 @@ async function doRegister() {
     const res = await fetch('/api/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre, correo, password, rol }),
+      body: JSON.stringify({ nombre, correo, password, rol, inviteCode: document.getElementById('invite-code')?.value }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Error al registrarse');
 
-    localStorage.setItem('bioaula_token', data.token);
-    localStorage.setItem('bioaula_user', JSON.stringify(data.user));
+    sessionStorage.setItem('bioaula_token', data.token);
+    sessionStorage.setItem('bioaula_user', JSON.stringify(data.user));
     showToast('¡Cuenta creada! Redirigiendo…', 'success');
     setTimeout(() => window.location.href = '/', 800);
   } catch (e) {
@@ -603,8 +611,9 @@ async function doRegister() {
   }
 }
 
-document.getElementById('register-form').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') doRegister();
+document.getElementById('register-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  doRegister();
 });
 
 // ── Toast ─────────────────────────────────────────────────────────

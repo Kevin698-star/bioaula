@@ -1,8 +1,8 @@
 import os
 import logging
-from flask import Flask
+from flask import Flask, jsonify
 from .config import Config
-from .extensions import db, jwt, bcrypt
+from .extensions import db, jwt, bcrypt, limiter
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +16,25 @@ def create_app(config_class=Config):
     )
     app.config.from_object(config_class)
 
+    @app.errorhandler(413)
+    def too_large(_error):
+        return jsonify({'error': 'El archivo o la solicitud supera el tamaño permitido'}), 413
+
+    @app.after_request
+    def protect_response(response):
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['X-Frame-Options'] = 'DENY'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['Content-Security-Policy'] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+        if response.mimetype == 'application/json':
+            response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    @app.errorhandler(429)
+    def too_many_requests(_error):
+        return jsonify({'error': 'Demasiadas solicitudes. Espera antes de reintentar'}), 429
+
+    limiter.init_app(app)
     db.init_app(app)
     jwt.init_app(app)
     bcrypt.init_app(app)

@@ -1,12 +1,13 @@
 import json
 from datetime import datetime, timezone
 from flask import jsonify, request, send_file
+from sqlalchemy.exc import IntegrityError
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from . import quizzes_bp
-from ..models.quiz import Quiz, QuizQuestion, QuizAttempt
+from ..models.quiz import Quiz, QuizQuestion, QuizAttempt, QuizSubmission
 from ..models.user import User
-from ..extensions import db
-from .services import validate_quiz_data, validate_submit_data
+from ..extensions import db, limiter
+from .services import assigned_questions, grade_answer, validate_quiz_data, validate_student
 
 
 @quizzes_bp.route('', methods=['POST'])
@@ -17,15 +18,15 @@ def create_quiz():
     if not profesor or profesor.rol not in ('admin', 'profesor'):
         return jsonify({'error': 'Solo profesores y administradores pueden crear pruebas'}), 403
 
-    data = request.get_json()
+    data = request.get_json(silent=True)
     error = validate_quiz_data(data)
     if error:
         return jsonify({'error': error}), 400
 
     titulo = data.get('titulo') or data.get('topic', 'Sin título')
     nivel = data.get('nivel')
-    num_q = data.get('numQ')
-    bank_size = data.get('bankSize')
+    num_q = data.get('numQ', len(data['banco']))
+    bank_size = len(data['banco'])
     apoyo = data.get('apoyo')
 
     json_original = json.dumps(data, ensure_ascii=False)
@@ -43,11 +44,15 @@ def create_quiz():
     db.session.flush()
 
     for q_data in data['banco']:
+        kind = q_data.get('tipo', 'multiple')
+        stored = q_data['opciones'] if kind == 'multiple' else {
+            key: q_data[key] for key in ('tipo', 'opciones', 'correcta', 'terminos') if key in q_data
+        }
         question = QuizQuestion(
             quiz_id=quiz.id,
             pregunta=q_data['pregunta'],
-            opciones=json.dumps(q_data['opciones'], ensure_ascii=False),
-            respuesta_correcta=q_data['correcta'],
+            opciones=json.dumps(stored, ensure_ascii=False),
+            respuesta_correcta=q_data['correcta'] if kind == 'multiple' else -1,
             explicacion=q_data.get('explicacion', ''),
             subtema=q_data.get('subtema', ''),
         )
@@ -93,110 +98,119 @@ def get_quiz(quiz_id):
     return jsonify({'quiz': quiz.to_dict(include_questions=True)})
 
 
-@quizzes_bp.route('/<int:quiz_id>/submit', methods=['POST'])
-def submit_attempt(quiz_id):
-    """
-    Recibe las respuestas del estudiante, las califica DE FORMA SEGURA contra
-    la base de datos (evitando fraude en el cliente) y deduplica por documento.
-    """
+@quizzes_bp.route('/<int:quiz_id>/start', methods=['POST'])
+@limiter.limit("40 per minute")
+def start_attempt(quiz_id):
     quiz = db.session.get(Quiz, quiz_id)
-    if not quiz:
-        return jsonify({'error': 'Prueba no encontrada'}), 404
+    if not quiz or not quiz.questions:
+        return jsonify({'error': 'Prueba no encontrada o vacía'}), 404
+    data = request.get_json(silent=True)
+    error = validate_student(data)
+    if error:
+        return jsonify({'error': error}), 400
+    questions = assigned_questions(quiz, data['documento'].strip())
+    return jsonify({'preguntas': [q.to_public_dict() for q in questions]})
 
-    data = request.get_json()
-    error = validate_submit_data(data)
+
+@quizzes_bp.route('/<int:quiz_id>/submit', methods=['POST'])
+@limiter.limit("40 per minute")
+def submit_attempt(quiz_id):
+    quiz = db.session.get(Quiz, quiz_id)
+    if not quiz or not quiz.questions:
+        return jsonify({'error': 'Prueba no encontrada o vacía'}), 404
+    data = request.get_json(silent=True)
+    error = validate_student(data)
     if error:
         return jsonify({'error': error}), 400
 
-    respuestas_client = data['respuestas']
     doc_clean = data['documento'].strip()
     nombre_clean = data['nombre'].strip()
-
-    # Mapear preguntas reales de la base de datos para verificación confiable
-    db_questions_by_id = {q.id: q for q in quiz.questions}
-    db_questions_by_text = {q.pregunta.strip(): q for q in quiz.questions}
+    assigned = {q.id: q for q in assigned_questions(quiz, doc_clean)}
+    answers = data.get('respuestas')
+    if not isinstance(answers, list) or len(answers) != len(assigned):
+        return jsonify({'error': 'Responde todas las preguntas asignadas'}), 400
 
     evaluated_respuestas = []
+    seen = set()
     score = 0
+    for item in answers:
+        if not isinstance(item, dict):
+            return jsonify({'error': 'Respuesta inválida'}), 400
+        qid = item.get('question_id', item.get('id'))
+        if qid is None and isinstance(item.get('pregunta'), str):
+            matches = [q.id for q in assigned.values() if q.pregunta == item['pregunta'].strip()]
+            qid = matches[0] if len(matches) == 1 else None
+        if type(qid) is not int or qid not in assigned or qid in seen:
+            return jsonify({'error': 'Pregunta no asignada o repetida'}), 400
+        seen.add(qid)
 
-    for item in respuestas_client:
-        selected_option = item.get('selected')
-
-        # Buscar la pregunta real en el banco de la base de datos
-        q_obj = None
-        if item.get('question_id') in db_questions_by_id:
-            q_obj = db_questions_by_id[item['question_id']]
-        elif item.get('id') in db_questions_by_id:
-            q_obj = db_questions_by_id[item['id']]
-        elif item.get('pregunta', '').strip() in db_questions_by_text:
-            q_obj = db_questions_by_text[item['pregunta'].strip()]
-
-        if q_obj:
-            correct_index = q_obj.respuesta_correcta
-            pregunta_text = q_obj.pregunta
-            subtema_text = q_obj.subtema or ''
-            explicacion_text = q_obj.explicacion or ''
-            opciones_list = json.loads(q_obj.opciones) if q_obj.opciones else []
-            qid = q_obj.id
-        else:
-            # Fallback seguro
-            correct_index = item.get('correct')
-            pregunta_text = item.get('pregunta', '')
-            subtema_text = item.get('subtema', '')
-            explicacion_text = item.get('explicacion', '')
-            opciones_list = item.get('opciones', [])
-            qid = item.get('question_id') or item.get('id')
-
-        is_correct = (selected_option is not None and selected_option == correct_index)
-        if is_correct:
-            score += 1
-
+        question = assigned[qid].to_dict()
+        selected = item.get('selected')
+        valid, is_correct = grade_answer(question, selected)
+        if not valid:
+            return jsonify({'error': 'La respuesta no tiene el formato esperado'}), 400
+        score += int(is_correct)
         evaluated_respuestas.append({
             'question_id': qid,
-            'pregunta': pregunta_text,
-            'opciones': opciones_list,
-            'selected': selected_option,
-            'correct': correct_index,
+            'tipo': question['tipo'],
+            'pregunta': question['pregunta'],
+            'opciones': question['opciones'],
+            'terminos': question.get('terminos', []),
+            'selected': selected,
+            'correct': question['correcta'],
             'is_correct': is_correct,
-            'subtema': subtema_text,
-            'explicacion': explicacion_text,
+            'subtema': question['subtema'],
+            'explicacion': question['explicacion'],
         })
 
     total = len(evaluated_respuestas)
     pct = round((score / total) * 100) if total > 0 else 0
 
-    # Deduplicación por documento de estudiante
-    existing_attempt = QuizAttempt.query.filter_by(
+    def response(attempt, status):
+        return jsonify({
+            'attempt': attempt.to_dict(include_details=False),
+            'evaluated': [
+                {key: value for key, value in answer.items() if key not in ('correct', 'explicacion')}
+                for answer in evaluated_respuestas
+            ],
+        }), status
+
+    def existing_response():
+        attempt = QuizAttempt.query.filter_by(quiz_id=quiz_id, documento_estudiante=doc_clean).first()
+        if attempt is None:
+            return None
+        stored = json.loads(attempt.respuestas or '[]')
+        previous = {answer.get('question_id'): answer.get('selected') for answer in stored}
+        submitted = {answer['question_id']: answer['selected'] for answer in evaluated_respuestas}
+        if attempt.nombre_estudiante == nombre_clean and previous == submitted:
+            return response(attempt, 200)
+        return jsonify({'error': 'Ya se registró un intento con este documento'}), 409
+
+    duplicate = existing_response()
+    if duplicate is not None:
+        return duplicate
+
+    attempt = QuizAttempt(
         quiz_id=quiz.id,
-        documento_estudiante=doc_clean
-    ).first()
+        nombre_estudiante=nombre_clean,
+        documento_estudiante=doc_clean,
+        puntaje=score,
+        total_preguntas=total,
+        porcentaje=pct,
+        respuestas=json.dumps(evaluated_respuestas, ensure_ascii=False),
+    )
+    db.session.add(QuizSubmission(quiz_id=quiz_id, documento=doc_clean))
+    db.session.add(attempt)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        duplicate = existing_response()
+        if duplicate is not None:
+            return duplicate
+        raise
 
-    if existing_attempt:
-        existing_attempt.nombre_estudiante = nombre_clean
-        existing_attempt.puntaje = score
-        existing_attempt.total_preguntas = total
-        existing_attempt.porcentaje = pct
-        existing_attempt.respuestas = json.dumps(evaluated_respuestas, ensure_ascii=False)
-        existing_attempt.fecha = datetime.now(timezone.utc)
-        attempt = existing_attempt
-    else:
-        attempt = QuizAttempt(
-            quiz_id=quiz.id,
-            nombre_estudiante=nombre_clean,
-            documento_estudiante=doc_clean,
-            puntaje=score,
-            total_preguntas=total,
-            porcentaje=pct,
-            respuestas=json.dumps(evaluated_respuestas, ensure_ascii=False),
-        )
-        db.session.add(attempt)
-
-    db.session.commit()
-
-    return jsonify({
-        'attempt': attempt.to_dict(),
-        'evaluated': evaluated_respuestas,
-    }), 201
+    return response(attempt, 201)
 
 
 @quizzes_bp.route('/<int:quiz_id>/attempts', methods=['GET'])
